@@ -31,7 +31,24 @@ final class ContestTimezone
     public function getOffset()
     {
         $dateTimeZone = new DateTimeZone($this->code);
-        return $dateTimeZone->getOffset(new DateTime('now')) / 3600;
+        $offset = $dateTimeZone->getOffset(new DateTime('now')) / 3600;
+
+        // Apply manual DST correction for stale Africa/Cairo tzdata
+        if ($this->code === 'Africa/Cairo') {
+            $timestamp = time();
+            $year = (int)gmdate('Y', $timestamp);
+            if ($year >= 2023) {
+                $dstStart = strtotime("last thursday of april $year 22:00:00 UTC");
+                $dstEnd = strtotime("last thursday of october $year 21:00:00 UTC");
+                if ($timestamp >= $dstStart && $timestamp < $dstEnd) {
+                    if ($offset == 2) {
+                        $offset = 3;
+                    }
+                }
+            }
+        }
+
+        return $offset;
     }
 
     /** Mirrors Timezone::getTimezoneValue() — parses label left of ')'. */
@@ -81,8 +98,26 @@ function cip_convert_gmt_string_to_current_timezone($gmtValueFromDb)
     $time = strtotime($gmtValueFromDb);
     $value = date('Y-m-d H:i:s', $time);
     $timezone = date_default_timezone_get();
+    
     $dateTimeObject = new DateTime($value, new DateTimeZone('GMT'));
-    $dateTimeObject->setTimezone(new DateTimeZone($timezone));
+    $tzObj = new DateTimeZone($timezone);
+    $dateTimeObject->setTimezone($tzObj);
+
+    // Apply manual DST correction for stale Egypt tzdata
+    if (in_array($timezone, ['Africa/Cairo', 'Egypt', 'Etc/GMT-2'])) {
+        $timestamp = $dateTimeObject->getTimestamp();
+        $year = (int)gmdate('Y', $timestamp);
+        if ($year >= 2023) {
+            $dstStart = strtotime("last thursday of april $year 22:00:00 UTC");
+            $dstEnd = strtotime("last thursday of october $year 21:00:00 UTC");
+            if ($timestamp >= $dstStart && $timestamp < $dstEnd) {
+                if ($tzObj->getOffset($dateTimeObject) == 2 * 3600) {
+                    $dateTimeObject->modify('+1 hour');
+                }
+            }
+        }
+    }
+
     return $dateTimeObject;
 }
 
